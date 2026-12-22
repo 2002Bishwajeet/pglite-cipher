@@ -32,6 +32,11 @@ find records the file table does not list and refuse the store. So after any rej
 `changeKey` and the rotation steps settle their commits the same way (`commitSettled` and
 `headerKey` in `src/encryptedFs.ts`).
 
+**A lost connection.** When the browser closes the IndexedDB connection, the next call reopens it. The
+changes stay dirty until then, and the root check above still applies. If the database is gone
+(deleted, or upgraded by another connection), it is never recreated: calls reject with
+`StoreMissingError`, syncs stop for good, and `onFatal` is called.
+
 **Never `initdb` over data.** After `initialSyncFs`, PGlite runs `initdb` when `PG_VERSION` is
 missing. So an open never returns normally on a store it could not read completely, never treats
 a non-empty store as empty, and removes anything it built in MEMFS before it throws. Storage that

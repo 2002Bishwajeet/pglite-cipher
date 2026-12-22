@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BlockId, CommitBatch } from '../../src/backend/backend.ts';
 import { runBackendConformance, testBlockId, testValue } from '../../src/backend/conformance.ts';
 import { IndexedDbBackend } from '../../src/backend/indexeddb.ts';
-import { freshName } from './names.ts';
+import { StoreMissingError } from '../../src/format/errors.ts';
+import { dropConnection, freshName } from './names.ts';
 
 runBackendConformance('IndexedDbBackend', () => new IndexedDbBackend(freshName()));
 
@@ -141,6 +142,27 @@ describe('IndexedDbBackend only', () => {
     await request(indexedDB.deleteDatabase(name));
     await expect(b.get(2)).rejects.toThrow(/deleted or upgraded by another connection/);
     await expect(b.commit({ puts: [[2, testValue(2)]], deletes: [], durability: 'strict' })).rejects.toThrow(/another connection/);
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(name);
+  });
+
+  it('reopens after the browser closes the connection, and the next write persists', async () => {
+    const name = freshName();
+    const b = make(name);
+    await b.commit({ puts: [[2, testValue(1)]], deletes: [], durability: 'strict' });
+    await dropConnection(b);
+    expect(await b.get(2)).toEqual(testValue(1));
+    await b.commit({ expectRoot: testValue(1), puts: [[2, testValue(2)]], deletes: [], durability: 'strict' });
+    expect(await make(name).get(2)).toEqual(testValue(2));
+  });
+
+  it('does not recreate a database that was deleted while the connection was closed', async () => {
+    const name = freshName();
+    const b = make(name);
+    await b.commit({ puts: [[2, testValue(1)]], deletes: [], durability: 'strict' });
+    await dropConnection(b);
+    await request(indexedDB.deleteDatabase(name));
+    await expect(b.get(2)).rejects.toThrow(StoreMissingError);
+    await expect(b.commit({ puts: [[2, testValue(2)]], deletes: [], durability: 'strict' })).rejects.toThrow(StoreMissingError);
     expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(name);
   });
 

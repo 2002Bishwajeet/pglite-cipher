@@ -57,7 +57,7 @@ export interface EncryptedFsOptions {
   /** Used only when a store is created. */
   blockSize?: BlockSize;
   onProgress?: (progress: OpenProgress) => void;
-  /** Called once when another writer's newer store stops this instance syncing. */
+  /** Called once when this instance stops syncing for good: another writer's newer store, or a deleted database. */
   onFatal?: (error: Error) => void;
   /** One backend only: opens the store an interrupted rotation was writing (by its `backendFactory` name), so the
    * open can finish or undo it; otherwise IncompleteStoreError with `rotation: true`. */
@@ -588,6 +588,7 @@ export class EncryptedFs extends MemoryFS {
         } catch (error) {
           if (strict) this.#strict = true;
           failure = { error };
+          if (error instanceof StoreMissingError) this.#setFatal(error);
           if (this.#fatal) break;
         } finally {
           this.#syncing = null;
