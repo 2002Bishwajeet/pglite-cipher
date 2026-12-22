@@ -4,8 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockId, CommitBatch, Slot, StorageBackend } from '../../src/backend/backend.ts';
 import { FaultyBackend, type FaultPlan } from '../../src/backend/faulty.ts';
+import { IndexedDbBackend } from '../../src/backend/indexeddb.ts';
 import { MemoryBackend } from '../../src/backend/memory.ts';
-import { StaleWriterError } from '../../src/format/errors.ts';
+import { StaleWriterError, StoreMissingError } from '../../src/format/errors.ts';
+import { dropConnection, freshName } from '../backend/names.ts';
 import { fsOf, inBrowser, inspect, newKey, openStore, PGDATA, records, rejection, restore, shared } from './helpers.ts';
 
 interface Attempt {
@@ -58,7 +60,7 @@ const released = () => {
   return { promise, release };
 };
 
-async function rowsOf(memory: MemoryBackend, key: CryptoKey): Promise<number> {
+async function rowsOf(memory: StorageBackend, key: CryptoKey): Promise<number> {
   const { pg } = await openStore({ backend: shared(await restore(await records(memory))), key, mode: 'open' });
   const r = (await pg.query<{ n: number; max: number | null }>('SELECT count(*)::int AS n, max(id) AS max FROM t')).rows[0];
   await pg.close();
@@ -144,6 +146,33 @@ describe('sync', () => {
     const c = await openStore({ backend: shared(memory), key, mode: 'open' });
     expect((await c.pg.query('SELECT id, v FROM t ORDER BY id')).rows).toEqual([{ id: 1, v: 'from a' }]);
     await c.pg.close();
+  }, 60_000);
+
+  it('a dropped connection: later writes persist, and a deleted database is fatal', async () => {
+    const name = freshName();
+    const key = await newKey();
+    const fatal: Error[] = [];
+    const backend = new IndexedDbBackend(name);
+    const { pg, fs } = await openStore({ backend, key, onFatal: (e) => fatal.push(e) });
+    await pg.exec('CREATE TABLE t (id int PRIMARY KEY)');
+    await dropConnection(backend);
+    await pg.exec('INSERT INTO t VALUES (1)');
+    await fs.syncToFs(false);
+    await pg.close();
+    expect(await rowsOf(new IndexedDbBackend(name), key)).toBe(1);
+
+    const again = new IndexedDbBackend(name);
+    const b = await openStore({ backend: again, key, mode: 'open', onFatal: (e) => fatal.push(e) });
+    expect(fatal).toEqual([]);
+    await dropConnection(again);
+    await new Promise((resolve) => {
+      indexedDB.deleteDatabase(name).onsuccess = resolve;
+    });
+    fsOf(b.pg).writeFile(`${PGDATA}/b-file`, new Uint8Array(100));
+    await b.fs.syncToFs(true);
+    await rejection(b.fs.syncToFs(false), StoreMissingError);
+    expect(fatal.map((e) => e.name)).toEqual(['StoreMissingError']);
+    await b.pg.close().catch(() => undefined);
   }, 60_000);
 
   it('#1191: two syncs called while the first is in flight both settle after the second one’s changes', async () => {

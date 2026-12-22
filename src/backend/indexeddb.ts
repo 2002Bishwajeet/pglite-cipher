@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The IndexedDB backend: one database named as given, one object store `kv`. Slots are number keys 0-2, blocks 32-char
 // string keys; numbers sort before strings, so a range from "" holds blocks only.
-import { StaleWriterError } from '../format/errors.ts';
+import { StaleWriterError, StoreMissingError } from '../format/errors.ts';
 import {
   invalidKey,
   isRecordKey,
@@ -31,7 +31,9 @@ const done = <T>(request: IDBRequest<T>): Promise<T> =>
 export class IndexedDbBackend implements StorageBackend {
   readonly #name: string;
   #db: Promise<IDBDatabase> | null = null;
-  #closed: string | null = null;
+  /** A connection opened before, so a reopen that finds no database must not create one. */
+  #opened = false;
+  #closed: Error | null = null;
 
   /** `databaseName` is used as given: no prefix, suffix or version. */
   constructor(databaseName: string) {
@@ -128,9 +130,10 @@ export class IndexedDbBackend implements StorageBackend {
 
   /** Deletes the database; the next call recreates it empty. A connection open elsewhere delays the deletion. */
   async destroy(): Promise<void> {
-    if (this.#closed !== null) throw new Error(this.#closed);
+    if (this.#closed !== null) throw this.#closed;
     const db = this.#db;
     this.#db = null;
+    this.#opened = false;
     await db?.then(
       (open) => {
         open.close();
@@ -158,7 +161,7 @@ export class IndexedDbBackend implements StorageBackend {
   }
 
   async close(): Promise<void> {
-    this.#closed ??= 'IndexedDbBackend: the backend is closed';
+    this.#closed ??= new Error('IndexedDbBackend: the backend is closed');
     await this.#db?.then(
       (db) => {
         db.close();
@@ -169,7 +172,7 @@ export class IndexedDbBackend implements StorageBackend {
 
   async #database(): Promise<IDBDatabase> {
     const db = await this.#open();
-    if (this.#closed !== null) throw new Error(this.#closed);
+    if (this.#closed !== null) throw this.#closed;
     return db;
   }
 
@@ -185,27 +188,34 @@ export class IndexedDbBackend implements StorageBackend {
   }
 
   #open(): Promise<IDBDatabase> {
-    if (this.#closed !== null) return Promise.reject(new Error(this.#closed));
+    if (this.#closed !== null) return Promise.reject(this.#closed);
     this.#db ??= new Promise((resolve, reject) => {
       const request = indexedDB.open(this.#name, 1);
       request.onupgradeneeded = () => {
+        if (this.#opened) {
+          this.#closed = new StoreMissingError('IndexedDbBackend: the database was deleted');
+          request.transaction?.abort();
+          return;
+        }
         request.result.createObjectStore(STORE);
       };
       request.onsuccess = () => {
         const db = request.result;
+        this.#opened = true;
         // Another connection wants to delete or upgrade: step aside and refuse later calls rather than recreate it.
         db.onversionchange = () => {
           db.close();
-          this.#closed = 'IndexedDbBackend: the database was deleted or upgraded by another connection';
+          this.#closed = new StoreMissingError('IndexedDbBackend: the database was deleted or upgraded by another connection');
         };
+        // The browser dropped the connection (WebKit does when its networking process restarts): the next call reopens it.
         db.onclose = () => {
-          this.#closed = 'IndexedDbBackend: the browser closed the database';
+          this.#db = null;
         };
         resolve(db);
       };
       request.onerror = () => {
         this.#db = null; // a failed open is not cached: the next call tries again
-        reject(request.error ?? new Error('IndexedDbBackend: the database did not open'));
+        reject(this.#closed ?? request.error ?? new Error('IndexedDbBackend: the database did not open'));
       };
     });
     return this.#db;
