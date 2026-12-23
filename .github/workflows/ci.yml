@@ -97,6 +97,22 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # The Node suite on PGlite 0.5 (PostgreSQL 18), the other major in the peer range; upgrade.test.ts needs both majors.
+  test-pg18:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save @electric-sql/pglite@0.5.17 @electric-sql/pglite-pgvector@0.0.18 @electric-sql/pglite-tools@0.4.17
+      - run: npm test
+        env:
+          CIPHER_PG18: '1'
+
   test-browser:
     needs: changes
     if: needs.changes.outputs.browser == 'true'

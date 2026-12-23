@@ -74,11 +74,12 @@
     "prepare": "npm run build"
   },
   "peerDependencies": {
-    "@electric-sql/pglite": "^0.5.10"
+    "@electric-sql/pglite": "^0.5.10 || ^0.6.0"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.16",
-    "@electric-sql/pglite-pgvector": "0.0.17",
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-pgvector": "0.2.0",
+    "@electric-sql/pglite-tools": "0.5.4",
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@types/node": "^26.6.6",
     "@vitest/browser": "^5.1.0",
@@ -86,6 +87,7 @@
     "eslint": "^10.14.0",
     "fake-indexeddb": "^6.2.8",
     "fast-check": "^4.10.2",
+    "pglite-0.5": "npm:@electric-sql/pglite@0.5.17",
     "playwright": "1.65.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.2",

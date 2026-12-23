@@ -84,7 +84,7 @@ const pg = await PGlite.create({ fs, relaxedDurability: true });
 await pg.exec('CREATE TABLE IF NOT EXISTS notes (id serial PRIMARY KEY, body text)');
 await fs.syncToFs(false); // sync when it matters, e.g. when the page is hidden
 await pg.close();</code></pre>
-      <p><code>@electric-sql/pglite</code> (<code>^0.5.10</code>) is a peer dependency.</p>
+      <p><code>@electric-sql/pglite</code> (<code>^0.5.10 || ^0.6.0</code>) is a peer dependency.</p>
 
       <h2>Questions</h2>
       <h3>How do I encrypt a PGlite database?</h3>

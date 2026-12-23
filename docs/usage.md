@@ -1,6 +1,6 @@
 # Using pglite-cipher
 
-The README has the quick start. This page has the rest: options, open modes, errors, keys, integrity checks and memory on mobile.
+The README has the quick start. This page has the rest: options, open modes, errors, keys, integrity checks, upgrading the Postgres major and memory on mobile.
 
 ## Options
 
@@ -68,6 +68,42 @@ await fs.rotateDataKey({ onProgress: ({ phase, done, total }) => {} });
 
 **`await fs.verify({ onProgress })`**, or `verifyStore(backend, key)` without Postgres, checks every record: both header copies, the root, the file table, every block and the manifest (like SQLCipher's `PRAGMA cipher_integrity_check`). It returns `{ ok, files, blocks, problems }`, each problem a record key (slot number or block id) and a reason, never a path, and it does not throw for damage.
 
+## Upgrading the Postgres major
+PGlite 0.5 is PostgreSQL 18 and 0.6 is PostgreSQL 19, and Postgres never opens another major's data directory. The encryption format is the same for both, but 0.6 refuses a store written by 0.5: `PGlite.create` rejects with "PGlite failed to initialize properly", and the store is unchanged. Move the data with `pg_dump`, using both engines and one copy of this package:
+
+```sh
+npm install @electric-sql/pglite@^0.6 @electric-sql/pglite-tools pglite-0.5@npm:@electric-sql/pglite@^0.5.17
+```
+
+```ts
+import { PGlite } from '@electric-sql/pglite';
+import { pgDump } from '@electric-sql/pglite-tools/pg_dump';
+import { PGlite as OldPGlite } from 'pglite-0.5';
+
+// 1. Dump the old store, then close it.
+const old = await OldPGlite.create({ fs: new EncryptedFs({ backend: new IndexedDbBackend('data'), key, mode: 'open' }) });
+const sql = await (await pgDump({ pg: old })).text();
+await old.close();
+
+// 2. Restore into a store with a new name. Clear it first: an interrupted upgrade may have left one.
+const target = new IndexedDbBackend('data-19');
+await target.clear();
+const pg = await PGlite.create({ fs: new EncryptedFs({ backend: target, key, mode: 'create' }) });
+await pg.transaction((tx) => tx.exec(sql));
+await pg.close();
+
+// 3. Open 'data-19' with mode 'open' and check the data. Only then delete the old store.
+await new IndexedDbBackend('data').destroy();
+```
+
+- **While the old store exists, the upgrade is not finished: run it again.** A new store that opens is not proof, because an upgrade interrupted before the restore leaves a valid, empty one. Let nothing write to the new store before the old one is deleted.
+- **The dump is plaintext.** Keep it in memory; never write it to a file, IndexedDB or a log.
+- **Run the engines one after the other.** Each holds a whole database in memory, and the dump comes on top.
+- **Extensions:** pass the same ones to both engines, each from its own package (`pglite-0.5/contrib/pg_trgm` for the old one).
+- **The dump empties the session's `search_path`.** Close and reopen the new store, as above, or run `RESET search_path`.
+- **TypeScript** sees two unrelated `PGlite` types: cast the old engine's `fs`, and the `pg` given to `pgDump`.
+- **With `IndexedDbBackend.pair`**, clear both new backends and destroy both old ones.
+
 ## Running on mobile
 The whole data directory sits in memory (as with PGlite's `idb://`), and it is larger than the database: a 100 MB database had a 254 MB data directory, half of it WAL, and 189 MB of wasm memory after an open. Two Postgres settings and a checkpoint cut that by about 157 MB at 100 MB, with no gate regression and no loss of durability (`bench/results/2026-11-13/memory-levers.md`):
 
@@ -94,4 +130,4 @@ Add this repository as a git submodule and import from the source, with no build
 import { EncryptedFs } from '../vendor/pglite-cipher/src/index.ts';
 ```
 
-The host's bundler compiles the TypeScript, and the host provides `@electric-sql/pglite` (`^0.5.10`) from its own `node_modules`. This package has no runtime dependencies.
+The host's bundler compiles the TypeScript, and the host provides `@electric-sql/pglite` (`^0.5.10 || ^0.6.0`) from its own `node_modules`. This package has no runtime dependencies.

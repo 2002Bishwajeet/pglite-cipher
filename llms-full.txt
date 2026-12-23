@@ -4,7 +4,7 @@ pglite-cipher adds encryption at rest to PGlite (Postgres compiled to WASM), the
 
 Facts to keep in mind:
 - Browser and webview only (IndexedDB plus WebCrypto). Node works for tests with `MemoryBackend`.
-- `@electric-sql/pglite` `^0.5.10` is a peer dependency. pglite-cipher has no runtime dependencies.
+- `@electric-sql/pglite` `^0.5.10 || ^0.6.0` is a peer dependency. pglite-cipher has no runtime dependencies.
 - The whole database is decrypted into memory at open, as with PGlite's `idb://`. While it is open, its contents are plaintext in memory.
 - Licence: Apache-2.0.
 
@@ -76,6 +76,31 @@ await fs.syncToFs(false); // strict: the encrypted copy is durable now
 // Only after checking the data in `pg`:
 indexedDB.deleteDatabase('/pglite/my-app'); // PGlite's idb:// database; confirm the name in DevTools > Application > IndexedDB
 ```
+
+## Upgrading the Postgres major (PGlite 0.5 to 0.6)
+
+PGlite 0.6 (PostgreSQL 19) refuses a store written by 0.5 (PostgreSQL 18) with "PGlite failed to initialize properly" and leaves it unchanged. This is not corruption: never reset. Dump with the old engine, restore into a new store under a new name, and delete the old store last:
+
+```ts
+import { PGlite } from '@electric-sql/pglite'; // 0.6
+import { pgDump } from '@electric-sql/pglite-tools/pg_dump';
+import { PGlite as OldPGlite } from 'pglite-0.5'; // npm install pglite-0.5@npm:@electric-sql/pglite@^0.5.17
+
+const old = await OldPGlite.create({ fs: new EncryptedFs({ backend: new IndexedDbBackend('data'), key, mode: 'open' }) });
+const sql = await (await pgDump({ pg: old })).text(); // plaintext: keep it in memory only
+await old.close(); // before the new engine starts: both together need a lot of memory
+
+const target = new IndexedDbBackend('data-19');
+await target.clear(); // what an interrupted upgrade left
+const pg = await PGlite.create({ fs: new EncryptedFs({ backend: target, key, mode: 'create' }) });
+await pg.transaction((tx) => tx.exec(sql));
+await pg.close();
+
+// Only after 'data-19' opened again (mode 'open') and its data was checked:
+await new IndexedDbBackend('data').destroy();
+```
+
+While the old store exists the upgrade is not finished: run it again. In TypeScript, cast the `fs` and `pg` arguments that cross the two engines' types. With `IndexedDbBackend.pair`, clear and destroy both backends of the pair.
 
 ## Open modes
 

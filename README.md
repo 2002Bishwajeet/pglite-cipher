@@ -34,7 +34,7 @@ await fs.syncToFs(false); // sync when it matters, e.g. when the page is hidden
 await pg.close();
 ```
 
-`@electric-sql/pglite` (`^0.5.10`) is a peer dependency. You can also use it from source as a git submodule ([Usage](docs/usage.md#use-from-another-repository-as-a-submodule)).
+`@electric-sql/pglite` (`^0.5.10 || ^0.6.0`, so PostgreSQL 18 or 19) is a peer dependency. Moving from 0.5 to 0.6 needs a [dump and restore](docs/usage.md#upgrading-the-postgres-major). You can also use it from source as a git submodule ([Usage](docs/usage.md#use-from-another-repository-as-a-submodule)).
 
 ## What it does not protect
 
@@ -47,7 +47,7 @@ See [`SECURITY.md`](SECURITY.md) and the [threat model](docs/design/threat-model
 ## Docs
 
 - [Guides](docs/guides/README.md): quick start, adding it to an existing app, keys, rotation, errors
-- [Usage](docs/usage.md): options, open modes, errors, keys and rotation, `verify()`, and memory on mobile
+- [Usage](docs/usage.md): options, open modes, errors, keys and rotation, `verify()`, [upgrading the Postgres major](docs/usage.md#upgrading-the-postgres-major), and memory on mobile
 - [Design](docs/design/README.md): how it works, [performance](docs/design/performance.md) (including the known Android limit), and [comparisons](docs/design/comparison.md) with SQLCipher and others
 - [`FORMAT.md`](FORMAT.md): the on-disk format, version 1
 - [`bench/README.md`](bench/README.md): the benchmark

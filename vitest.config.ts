@@ -38,7 +38,7 @@ const allow = [process.cwd(), realpathSync('node_modules')];
 const browserProject = (browser: 'chromium' | 'firefox' | 'webkit') => ({
   extends: true as const,
   server: { headers: isolation, fs: { allow } },
-  optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+  optimizeDeps: { exclude: ['@electric-sql/pglite', '@electric-sql/pglite-tools', 'pglite-0.5'] },
   test: {
     ...shared,
     name: browser,
@@ -69,7 +69,8 @@ export default defineConfig({
           ...shared,
           name: 'node',
           environment: 'node',
-          exclude: ['test/**/*.browser.test.ts'],
+          // CIPHER_PG18=1: the installed PGlite is 0.5, and upgrade.test.ts needs both majors (ci.yml, test-pg18).
+          exclude: ['test/**/*.browser.test.ts', ...(process.env.CIPHER_PG18 === '1' ? ['test/fs/upgrade.test.ts'] : [])],
           setupFiles: ['test/setup.node.ts', 'test/setup.ts'],
         },
       },
