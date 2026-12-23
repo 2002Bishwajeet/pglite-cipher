@@ -84,18 +84,22 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # pgvector is built for one exact PGlite: install the version peered to the newest PGlite; fails (allowed) if none yet.
-      - name: newest PGlite and the pgvector built for it
+      # pgvector and pglite-tools are each built for one exact PGlite: install the versions peered to the newest PGlite; fails (allowed) if none yet.
+      - name: newest PGlite, and the pgvector and tools built for it
         run: |
           pglite=$(npm view @electric-sql/pglite@latest version)
-          pgvector=$(curl -fsS https://registry.npmjs.org/@electric-sql%2fpglite-pgvector | node -e '
-            const doc = JSON.parse(require("fs").readFileSync(0, "utf8"));
-            const match = Object.values(doc.versions).filter((v) => v.peerDependencies?.["@electric-sql/pglite"] === process.argv[1]);
-            if (match.length === 0) { console.error(`no pglite-pgvector for @electric-sql/pglite ${process.argv[1]}`); process.exit(1); }
-            console.log(match.at(-1).version);
-          ' "$pglite")
-          npm install --no-save "@electric-sql/pglite@$pglite" "@electric-sql/pglite-pgvector@$pgvector"
-      - run: npm ls @electric-sql/pglite @electric-sql/pglite-pgvector || true
+          peered() {
+            curl -fsS "https://registry.npmjs.org/@electric-sql%2f$1" | node -e '
+              const doc = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const match = Object.values(doc.versions).filter((v) => v.peerDependencies?.["@electric-sql/pglite"] === process.argv[1]);
+              if (match.length === 0) { console.error(`no ${doc.name} for @electric-sql/pglite ${process.argv[1]}`); process.exit(1); }
+              console.log(match.at(-1).version);
+            ' "$pglite"
+          }
+          pgvector=$(peered pglite-pgvector)
+          tools=$(peered pglite-tools)
+          npm install --no-save "@electric-sql/pglite@$pglite" "@electric-sql/pglite-pgvector@$pgvector" "@electric-sql/pglite-tools@$tools"
+      - run: npm ls @electric-sql/pglite @electric-sql/pglite-pgvector @electric-sql/pglite-tools || true
       - if: matrix.project != 'node'
         run: npx playwright install --with-deps ${{ matrix.project }}
       - run: npx vitest run --project ${{ matrix.project }}
